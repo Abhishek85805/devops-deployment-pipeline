@@ -23,7 +23,7 @@ jobs:
       - name: Test Ubuntu connectivity
         run: |
           tailscale status
-          tailscale ping 100.90.196.124
+          tailscale ping --timeout=30s 100.90.196.124
 
       - name: Test SSH connectivity
         run: |
