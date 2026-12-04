@@ -129,7 +129,7 @@ jobs:
 
       - name: Deploy application to Ubuntu VM
         env:
-          IMAGE: ghcr.io/${{ github.repository }}:dev-${{ github.sha }}
+          IMAGE: ghcr.io/abhishek85805/devops-deployment-pipeline:dev-${{ github.sha }}
         run: |
           ssh -o BatchMode=yes \
             -o IdentitiesOnly=yes \
