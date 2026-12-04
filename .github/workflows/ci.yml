@@ -87,7 +87,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=ref,event=branch
-            type=sha,prefix={{branch}}-
+            type=sha,prefix={{branch}}-,format=long
 
       # Step 5: Build and push Docker image
       - name: Build and Push Docker Image
@@ -98,4 +98,52 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          
+  deploy:
+    name: Deploy to Staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY_B64: ${{ secrets.STAGING_SSH_PRIVATE_KEY_B64 }}
+          SSH_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s' "$SSH_PRIVATE_KEY_B64" | base64 --decode > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy application to Ubuntu VM
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:dev-${{ github.sha }}
+        run: |
+          ssh -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -i ~/.ssh/id_ed25519 \
+            deploy@100.90.196.124 \
+            "docker pull $IMAGE &&
+             (docker rm -f devops-api || true) &&
+             docker run -d \
+               --name devops-api \
+               --restart unless-stopped \
+               -p 3000:3000 \
+               $IMAGE"
+
+      - name: Verify deployment
+        run: |
+          sleep 5
+          curl --fail --retry 5 --retry-delay 2 \
+            http://100.90.196.124:3000/health
